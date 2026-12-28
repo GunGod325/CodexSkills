@@ -1,0 +1,4 @@
+interface:
+  display_name: "明日方舟日常"
+  short_description: "后台运行 MAA，按需更新库存，等你选关后执行日常并及时报告失败"
+  default_prompt: "使用 $arknights-daily 帮我做明日方舟日常。"
