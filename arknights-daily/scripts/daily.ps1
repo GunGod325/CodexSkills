@@ -1,4 +1,4 @@
-﻿param([switch]$CheckOnly,[switch]$ValidateCore,[switch]$ListStages,[string]$Stage,[switch]$Pick,[switch]$UpdateDepot)
+﻿param([switch]$CheckOnly,[switch]$ValidateCore,[switch]$ListStages,[string]$Stage,[switch]$Pick,[switch]$UpdateDepot,[switch]$Chat)
 . "$PSScriptRoot\monitoring.ps1"
 $script:failures = @()
 . "$PSScriptRoot\inventory.ps1"
@@ -146,12 +146,6 @@ function Get-CoreTasks($tasks, $runtime) {
     }
 }
 
-function Write-Status([string]$message) {
-    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $message"
-    Write-Host $line
-    if (!$CheckOnly) { Add-Content -LiteralPath $log -Encoding UTF8 -Value $line }
-}
-
 function Initialize-MaaCore($dir,$runtime) {
     if ($script:coreReady) { return }
     Add-Type -Path "$PSScriptRoot\MaaCore.cs"
@@ -177,6 +171,7 @@ function Initialize-MaaCore($dir,$runtime) {
 function Invoke-MaaCore($dir, $conn, $plan, $runtime, [bool]$depotOnly) {
     Initialize-MaaCore $dir $runtime
     [MaaCore]::ResetRun()
+    $script:homeSanity = $null
     $script:failures = @()
     $script:fightCode = ''
     $h = [MaaCore]::AsstCreateEx([MaaCore]::Handler,[IntPtr]::Zero)
@@ -205,12 +200,13 @@ function Invoke-MaaCore($dir, $conn, $plan, $runtime, [bool]$depotOnly) {
         if (![MaaCore]::AsstStart($h)) { throw 'MAA 任务启动失败。' }
         if ($depotOnly) { Write-Status '正在单独识别仓库，不执行日常。' }
         else { Write-Status '已启动后台日常。创建 stop.txt 可停止。' }
-        Wait-MaaQueue $h $runtime
+        Wait-MaaQueue $h $runtime $depotOnly
         if ($plan.Name -contains 'Depot') {
-            Save-DepotReport ([MaaCore]::DepotReport) $script:depotFile
+            Save-DepotReport ([MaaCore]::DepotReport) $script:depotFile $script:homeSanity
+            if ($depotOnly -and !$script:homeSanity) { Write-Status '本次未获取到首页理智。' }
             Write-Status '库存已同步。'
         }
-        Write-Status '后台任务已完成。'
+        if ($depotOnly) { Write-Status '仓库预检已完成。' }
     } finally {
         [MaaCore]::AsstDestroy($h)
     }
@@ -302,8 +298,8 @@ function Get-EnabledMaaTasks($cfg) {
 }
 
 function Start-Daily([string]$pickedStage = '') {
-    if ($pickedStage) { $Stage=$pickedStage; $Pick=$false }
     Write-Host "MAA 工作目录 $runDir"
+    if ($pickedStage) { $Stage=$pickedStage; $Pick=$false }
     $exe = Find-Maa
     if (!$exe) { throw '未找到可用的 MAA。请到 https://maa.plus/ 下载并完整解压或安装 MAA 后重试。' }
     Write-Status "找到 MAA  $exe"
@@ -319,7 +315,7 @@ function Start-Daily([string]$pickedStage = '') {
         Confirm-Inventory $dir $cfg $true
         if (!$CheckOnly) {
             Save-StageMenu (Get-StageMenu $dir $runtime.ClientType) "$runDir\stages.png"
-            Write-Status '已生成选关图，未启动日常。'
+            Write-Status '已生成选关图，未启动日常。' -Report
         }
         return
     }
@@ -340,8 +336,10 @@ function Start-Daily([string]$pickedStage = '') {
         if ($ListStages) {
             Initialize-MaaCore $dir $runtime
             Save-StageMenu $menu "$runDir\stages.png"
-            foreach ($item in $menu.Items) { Write-Host "$($item.Number)  $($item.Code)  $($item.Label)" }
-            Write-Status '已生成选关图，等待选择，未执行日常。'
+            if (!$Chat) {
+                foreach ($item in $menu.Items) { Write-Host "$($item.Number)  $($item.Code)  $($item.Label)" }
+            }
+            Write-Status '已生成选关图，等待选择，未执行日常。' -Report
             return
         }
         $choice = $Stage
@@ -371,6 +369,7 @@ function Start-Daily([string]$pickedStage = '') {
         Write-Status "切换主题 $($theme.Themes -join '、')"
     }
     Invoke-Plan $dir $conn $plan $runtime $false
+    if (!$CheckOnly) { Complete-MaaDaily }
 }
 
 $mutex = New-Object Threading.Mutex($false,'Local\MaaDailyBackground')
@@ -384,10 +383,10 @@ try {
 } catch {
     $reason = $_.Exception.Message
     if (!$script:failures.Count) {
+        Write-Status "[MAA-ERROR] $reason" -Report
         Send-MaaNotice $reason
-        Write-Status "[MAA-ERROR] $reason"
     } else {
-        Write-Status $reason
+        Write-Status "[MAA-END] $reason" -Report
     }
     exit 1
 } finally {

@@ -6,7 +6,37 @@
     Join-Path $env:LOCALAPPDATA "MaaDaily\Depot-$id.json"
 }
 
-function Save-DepotReport([string]$report,[string]$file) {
+# Only the small in-game sanity panel is kept. Never save the full frame or
+# infer a current balance from an older observation.
+function Get-HomeSanity([IntPtr]$handle) {
+    Add-Type -AssemblyName System.Drawing
+    $bytes = [byte[]]::new(8MB)
+    $n = [MaaCore]::AsstGetImage($handle,$bytes,$bytes.Length)
+    if (!$n -or $n -gt $bytes.Length) { return }
+    $stream = [IO.MemoryStream]::new($bytes,0,[int]$n,$false)
+    try {
+        $frame = [Drawing.Bitmap]::FromStream($stream)
+        try { Get-SanityPanel $frame } finally { $frame.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Get-SanityPanel($frame) {
+    # MaaCore normalizes landscape captures to a reference height of 720.
+    # The home terminal is anchored to the right, not the left.
+    $scale = $frame.Height / 720.0
+    if ($frame.Height -lt 540 -or $frame.Width -lt 1200*$scale) { return }
+    $panel = [Drawing.Bitmap]::new(188,156)
+    $g = [Drawing.Graphics]::FromImage($panel)
+    $out = [IO.MemoryStream]::new()
+    try {
+        $src = [Drawing.RectangleF]::new($frame.Width-568*$scale,120*$scale,188*$scale,156*$scale)
+        $g.DrawImage($frame,[Drawing.RectangleF]::new(0,0,188,156),$src,[Drawing.GraphicsUnit]::Pixel)
+        $panel.Save($out,[Drawing.Imaging.ImageFormat]::Png)
+        [pscustomobject]@{ time=[datetime]::UtcNow.ToString('o'); png=[Convert]::ToBase64String($out.ToArray()) }
+    } finally { $out.Dispose(); $g.Dispose(); $panel.Dispose() }
+}
+
+function Save-DepotReport([string]$report,[string]$file,$sanity=$null) {
     if (!$report) { throw '未收到仓库识别结果，保留上次库存。' }
     $msg = $report | ConvertFrom-Json
     if ($msg.what -ne 'DepotInfo' -or $msg.taskchain -ne 'Depot' -or $msg.details.done -ne $true) {
@@ -22,6 +52,7 @@ function Save-DepotReport([string]$report,[string]$file) {
     }
     if (!$counts.Count) { throw '仓库没有有效数量，保留上次库存。' }
     $record = @{done=$true; syncTime=[datetime]::UtcNow.ToString('o'); data=$counts}
+    if ($sanity) { $record.sanity=$sanity }
     $temp = "$file.$PID.tmp"
     [IO.File]::WriteAllText($temp,($record | ConvertTo-Json -Depth 4),[Text.Encoding]::UTF8)
     if ([IO.File]::Exists($file)) { [IO.File]::Replace($temp,$file,[NullString]::Value) }
@@ -42,7 +73,8 @@ function Get-LatestDepot($dir,$file) {
             })
             if (!$valid.Count) { continue }
             if (!$latest -or $time -gt $latest.Time) {
-                $latest = [pscustomobject]@{Time=$time; Data=$record.data}
+                $panel = if ($path -eq $file) { $record.sanity }
+                $latest = [pscustomobject]@{Time=$time; Data=$record.data; Sanity=$panel}
             }
         } catch { Write-Warning '库存缓存无效，已跳过。' }
     }

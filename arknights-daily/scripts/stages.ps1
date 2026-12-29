@@ -66,7 +66,7 @@ function Get-StageMenu($dir, $client, [datetime]$utc = [datetime]::UtcNow) {
         $stamp = '库存同步于 ' + $depot.Time.ToString('yyyy-MM-dd HH:mm')
         if (!(Test-DepotFresh $depot)) { $stamp += '  ·  库存已过期' }
     }
-    [pscustomobject]@{Stamp=$stamp;Day=$day; Client=$client; Items=$items.ToArray(); HasCache=($null -ne $server)}
+    [pscustomobject]@{Stamp=$stamp;Day=$day; Client=$client; Items=$items.ToArray(); HasCache=($null -ne $server); Sanity=$depot.Sanity}
 }
 
 function Resolve-Choice($menu,[string]$choice) {
@@ -74,6 +74,28 @@ function Resolve-Choice($menu,[string]$choice) {
     $found = @($menu.Items | Where-Object { $_.Code -eq $choice -or $_.Label -eq $choice })
     if ($found.Count -ne 1) { throw "关卡「$choice」不在当前开放列表中，请重新选关。" }
     return $found[0].Code
+}
+
+function Draw-MenuSanity($g,$fonts,$colors,$sanity) {
+    $stamp='未获取'
+    if ($sanity.png -and $sanity.png.Length -lt 200000 -and $sanity.time) {
+        try {
+            $time=([datetimeoffset]$sanity.time).ToLocalTime()
+            if (!(Test-DepotFresh @{Time=$time})) { throw '过期' }
+            $ms=[IO.MemoryStream]::new([Convert]::FromBase64String($sanity.png))
+            try {
+                $panel=[Drawing.Bitmap]::FromStream($ms)
+                try {
+                    if ($panel.Width -ne 188 -or $panel.Height -ne 156) { throw '尺寸不符' }
+                    $g.InterpolationMode='HighQualityBicubic'
+                    $g.DrawImage($panel,566,4,94,78)
+                    $stamp=$time.ToString('MM-dd HH:mm')+' 读取'
+                } finally { $panel.Dispose() }
+            } finally { $ms.Dispose() }
+        } catch { $stamp='未获取' }
+    }
+    $g.DrawString('剩余理智',$fonts[20],$colors['FFFFFF'],403,13)
+    $g.DrawString($stamp,$fonts[16],$colors['E5F4FF'],404,47)
 }
 
 function Save-StageMenu($menu,[string]$path) {
@@ -97,7 +119,8 @@ function Save-StageMenu($menu,[string]$path) {
         $g.DrawString('今日开放关卡',$fonts[25],$colors['FFFFFF'],20,11)
         $date=$menu.Day.ToString('yyyy.MM.dd  dddd',[Globalization.CultureInfo]::GetCultureInfo('zh-CN'))
         $g.DrawString("$date    /    $($menu.Client)",$fonts[16],$colors['E5F4FF'],22,51)
-        $g.DrawString("共 $count 项",$fonts[18],$colors['FFFFFF'],562,29)
+        $g.DrawString("共 $count 项",$fonts[16],$colors['E5F4FF'],189,20)
+        Draw-MenuSanity $g $fonts $colors $menu.Sanity
         $g.DrawString($menu.Stamp,$fonts[16],$colors['536D83'],20,94)
         $g.DrawString('库存（按左侧顺序）',$fonts[16],$colors['536D83'],493,94)
         foreach ($item in $menu.Items) {

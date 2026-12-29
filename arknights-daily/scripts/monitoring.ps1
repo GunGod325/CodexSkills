@@ -1,24 +1,75 @@
 ﻿# Keep the notification icon alive between events; never steal focus.
-function Send-MaaNotice([string]$message) {
-    if ($CheckOnly) { return }
+function Write-Status([string]$message,[switch]$Report) {
+    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')  $message"
+    if (!$Chat -or $CheckOnly -or $Report) { Write-Host $line }
+    if (!$CheckOnly) { Add-Content -LiteralPath $log -Encoding UTF8 -Value $line }
+}
+
+function Send-MaaNotice([string]$message,[switch]$Success) {
+    if ($CheckOnly -or $Chat) { return }
     try {
         if (!$script:notice) {
             Add-Type -AssemblyName System.Windows.Forms,System.Drawing
             $script:notice = New-Object System.Windows.Forms.NotifyIcon
-            $script:notice.Icon = [System.Drawing.SystemIcons]::Warning
+            $script:notice.Icon = if ($Success) { [System.Drawing.SystemIcons]::Information } else { [System.Drawing.SystemIcons]::Warning }
             $script:notice.Text = 'MAA 后台日常'
             $script:notice.Visible = $true
         }
-        $script:notice.ShowBalloonTip(9000,'MAA 任务异常',$message,[System.Windows.Forms.ToolTipIcon]::Warning)
+        if ($Success) {
+            $script:notice.ShowBalloonTip(9000,'MAA 日常完成',$message,[System.Windows.Forms.ToolTipIcon]::Info)
+        } else {
+            $script:notice.ShowBalloonTip(9000,'MAA 任务异常',$message,[System.Windows.Forms.ToolTipIcon]::Warning)
+        }
         $script:lastNotice = [datetime]::UtcNow
     } catch { Write-Warning "Windows 通知不可用，请查看 daily.log。$($_.Exception.Message)" }
 }
 
-function Read-MaaEvents {
+# Use only this run's native callbacks. Missing optional details must never
+# change a successful result or trigger a second scan of the emulator.
+function Get-FightSummary {
+    if (!$script:fightCode) { return '' }
+    $parts = @($script:fightCode)
+    try {
+        if ([MaaCore]::FightReport) {
+            $fight = ([MaaCore]::FightReport | ConvertFrom-Json -ErrorAction Stop).details
+            if ($fight.cur_times -gt 0) { $parts += "完成 $($fight.cur_times) 次" }
+            foreach ($item in $fight.stats) {
+                if ($item.itemName -and $item.quantity -gt 0) { $parts += "$($item.itemName) × $($item.quantity)" }
+            }
+            if ([MaaCore]::SanityReport) {
+                $s = ([MaaCore]::SanityReport | ConvertFrom-Json -ErrorAction Stop).details
+                if ($null -ne $s.current_sanity -and $s.max_sanity -gt 0) {
+                    $parts += "战后理智 $($s.current_sanity)/$($s.max_sanity)"
+                }
+            }
+        }
+    } catch { Write-Status '未能解析可选的作战统计。' }
+    return ($parts -join '，')
+}
+
+function Complete-MaaDaily {
+    if ($CheckOnly -or $script:dailyNotified) { return }
+    if ($script:failures.Count -or [MaaCore]::Failed -or ![MaaCore]::Completed) {
+        throw '日常未全部完成，请核查。'
+    }
+    $message = "后台任务已完成。$(Get-FightSummary)"
+    Write-Status "[MAA-DONE] $message" -Report
+    $script:dailyNotified = $true
+    if ($script:Pick) { Send-MaaNotice $message -Success }
+}
+
+function Read-MaaEvents($homeHandle=$null) {
     $names = @{ StartUp='启动游戏'; Fight='刷理智'; Infrast='基建换班'; Recruit='公开招募'
         Mall='信用购物'; Award='领取奖励'; OperBox='干员识别'; Depot='仓库识别'; Visit='访问好友'; SwitchTheme='切换主题' }
     $entry = ''
     while ([MaaCore]::Events.TryDequeue([ref]$entry)) {
+        if ($entry -eq 'HomeFrame') {
+            if ($homeHandle -and !$script:homeSanity) {
+                try { $script:homeSanity = Get-HomeSanity $homeHandle }
+                catch { Write-Warning '未能读取首页理智，将继续识别仓库。' }
+            }
+            continue
+        }
         $code,$chain,$sub = $entry -split ' ',3
         $name = if ($chain -and $names[$chain]) { $names[$chain] } elseif ($chain) { $chain } else { 'MAA' }
         if ($chain -eq 'Fight' -and $script:fightCode) { $name += "（$script:fightCode）" }
@@ -34,17 +85,18 @@ function Read-MaaEvents {
         }
         if ($reason -and $script:failures -notcontains $reason) {
             $script:failures += $reason
-            Write-Status "[MAA-ERROR] $reason，请核查。"
+            Write-Status "[MAA-ERROR] $reason，请核查。" -Report
             Send-MaaNotice "$reason，请核查游戏或 MAA 日志。"
         }
     }
 }
 
-function Wait-MaaQueue($handle,$runtime) {
+function Wait-MaaQueue($handle,$runtime,[bool]$captureSanity=$false) {
+    $homeHandle = if ($captureSanity) { $handle }
     $started = Get-Date
     do {
         Start-Sleep -Milliseconds 500
-        Read-MaaEvents
+        Read-MaaEvents $homeHandle
         $running = [MaaCore]::AsstRunning($handle)
         if ($running -and ((Test-Path -LiteralPath "$runDir\stop.txt") -or
             ($runtime.EnableRunDurationLimit -and ((Get-Date)-$started).TotalMinutes -ge $runtime.RunDurationLimitMinutes))) {
