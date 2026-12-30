@@ -1,4 +1,4 @@
 interface:
-  display_name: "Skill 云端同步管理"
-  short_description: "在 GitHub 私有仓库备份、对比、更新和恢复个人 Codex 技能"
+  display_name: "Skill 云端同步"
+  short_description: "用 GitHub 私有仓库备份、对比和更新个人 Skill，换机时可恢复"
   default_prompt: "使用 $skill-github-sync 对比本机与私有仓库中的个人 Skill，列出需要同步的内容。"

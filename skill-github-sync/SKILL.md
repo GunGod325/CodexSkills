@@ -1,9 +1,9 @@
 ---
 name: skill-github-sync
-description: 使用 GitHub 私有仓库 GunGod325/CodexSkills 管理自建 Codex Skill。用户要求备份或上传技能、从云端安装、换机恢复、比较本地与远程、更新技能目录或回滚某个技能时使用。普通业务代码提交、插件安装和单纯编写技能不触发。
+description: 通过 GitHub 私有仓库 GunGod325/CodexSkills 备份、对比、更新和恢复个人 Codex Skill。用户要求备份或上传技能、从云端安装、换机恢复、比较本地与远程、更新技能目录或回滚某个技能时使用。普通业务代码提交、插件安装和单纯编写技能不触发。
 ---
 
-# 管理个人 Skill
+# Skill 云端同步
 
 ## 确认方向与范围
 
