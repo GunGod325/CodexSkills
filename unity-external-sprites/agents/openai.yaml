@@ -1,0 +1,4 @@
+interface:
+  display_name: "Unity 图片外置检查"
+  short_description: "核对 Unity 外置图片预加载与场景引用，补齐配置并运行验证显示来源"
+  default_prompt: "使用 $unity-external-sprites 检查指定图片的外置加载，补齐缺失配置并运行验证。"
