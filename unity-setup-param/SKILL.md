@@ -1,9 +1,9 @@
 ---
 name: unity-setup-param
-description: 在 Unity 项目中添加或对接外置参数。用户说“添加一个外置参数”“给标准版01加参数”“把某个值放到 setup.ini”“通过 MovieScript 读到 Global”时使用。支持根目录旧版和 SETUP 多版本新版。单纯调整 Inspector 或加载图片、音频不需要本技能。
+description: 把 Unity 游戏的数值、开关或文本接入 setup.ini，让游戏通过 MovieScript 读取到 Global。用户说“添加一个外置参数”“给标准版01加参数”“把某个值放到 setup.ini”“通过 MovieScript 读到 Global”时使用。支持根目录旧版和 SETUP 多版本新版。单纯调整 Inspector 或加载图片、音频不需要本技能。
 ---
 
-# Unity 外置参数
+# Unity 外置游戏参数
 
 目标是让指定版本的 `setup.ini` 经 `MovieScript` 读入同名的 `Global` 静态成员，业务代码只从 `Global.参数名` 取值。示例中的目录、参数和默认值不能替代当前请求。
 

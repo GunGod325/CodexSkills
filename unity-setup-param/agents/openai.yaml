@@ -1,4 +1,4 @@
 interface:
-  display_name: "Unity 外置参数"
-  short_description: "在新旧版 Unity 项目中添加外置参数并接入 MovieScript 和 Global"
+  display_name: "Unity 外置游戏参数"
+  short_description: "把游戏数值和开关接入 setup.ini，方便在游戏外修改"
   default_prompt: "使用 $unity-setup-param 给当前 Unity 项目添加一个外置参数。"

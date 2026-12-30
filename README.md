@@ -15,5 +15,5 @@
 - [skill-github-sync](skill-github-sync/SKILL.md) — 管理个人 Skill
 - [unity-animation-tuner](unity-animation-tuner/SKILL.md) — Unity 动画调参面板
 - [unity-external-sprites](unity-external-sprites/SKILL.md) — Unity 图片外置检查与运行验证
-- [unity-setup-param](unity-setup-param/SKILL.md) — Unity 外置参数
+- [unity-setup-param](unity-setup-param/SKILL.md) — Unity 外置游戏参数
 <!-- skills:end -->
