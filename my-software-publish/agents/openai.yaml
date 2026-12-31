@@ -1,0 +1,4 @@
+interface:
+  display_name: "上传到我的软件库"
+  short_description: "把软件和源码发布到 GitHub 私有软件库，更新移动硬盘副本"
+  default_prompt: "使用 $my-software-publish 把当前项目的正式版和配套源码上传到我的软件库，更新移动硬盘副本并核对下载。"
